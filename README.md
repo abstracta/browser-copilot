@@ -31,6 +31,21 @@ When you activate the copilot (click on the copilots list), it will request some
 
 In the future, we plan to add a catalog of copilots contributed by the community. Therefore, **if you create new copilots, please let us know** so we can include them in the initial catalog.
 
+### File links
+
+Copilots can answer with links to documents or folders on the user's computer or on a network share, using `file:` URLs, for example `[Purchase order](file://server/share/PO%201.pdf)` or `[Report](file:///G:/reports/2026.xlsx)`. Clicking one of these links opens it in a new browser tab with the user's own permissions on the file, so the copilot doesn't need access to it.
+
+Browsers only let extensions open `file:` URLs when the user allows it. To enable it once:
+
+1. Open the extension details: go to `chrome://extensions` and click **Details** on Browser Copilot, or click **Open settings** in the notice the chat shows when a file link can't be opened.
+2. Turn on **Allow access to file URLs**.
+
+Keep in mind:
+
+* Spaces and other special characters in the path must be percent-encoded (`%20`), or the URL must be wrapped in angle brackets: `[PDF](<file:///G:/my docs/a.pdf>)`. Windows paths with backslashes (`G:\docs\a.pdf`) are not valid URLs and are not shown as links.
+* Documents the browser can't display, such as `.xlsx` files, are downloaded instead of shown.
+* Firefox doesn't let extensions open `file:` URLs: the chat shows the file path so it can be copied and pasted in the file explorer.
+
 ## Development
 
 ### Agent Development
@@ -76,6 +91,12 @@ To build the final distribution of the extension, execute the following command:
 
 ```bash
 devbox run build
+```
+
+To run the extension unit tests, execute the following command:
+
+```bash
+pnpm --dir browser-extension test
 ```
 
 ## Contributing

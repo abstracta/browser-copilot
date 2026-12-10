@@ -1,18 +1,22 @@
 <script lang="ts" setup>
 import { computed, nextTick, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useToast } from 'vue-toastification'
 import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js'
 import 'highlight.js/styles/base16/gigavolt.min.css'
 import MarkdownItPlantuml from 'markdown-it-plantuml'
-import { ExclamationCircleIcon, CircleFilledIcon } from 'vue-tabler-icons'
+import { ExclamationCircleIcon, CircleFilledIcon, AlertCircleFilledIcon } from 'vue-tabler-icons'
 import NewPromptButton from './NewPromptButton.vue'
 import CopyButton from './CopyButton.vue'
+import ToastAction from './ToastAction.vue'
+import { isFileLink, validateLink, openFileLink, openExtensionSettings, fileUrlToPath, type FileOpenResult } from '../scripts/file-links'
 import * as echarts from 'echarts'
 import moment from 'moment'
 
 const props = defineProps<{ text: string, file: Record<string, string>, isUser: boolean, isComplete: boolean, isSuccess: boolean, agentLogo: string, agentName: string, agentId: string }>()
 const { t } = useI18n()
+const toast = useToast()
 const renderedMsg = computed(() => props.isUser ? props.text.replaceAll('\n', '<br/>') : renderMarkDown(props.text))
 const messageElement = ref<HTMLElement | null>(null);
 const resizeObserver: ResizeObserver = new ResizeObserver(onResize)
@@ -31,7 +35,9 @@ function renderMarkDown(text: string) {
       return '<pre><code class="hljs">' + ret + '</code></pre>'
     }
   })
+  md.validateLink = validateLink
   useTargetBlankLinks(md)
+  skipFileImages(md)
   useEcharts(md)
   md.use(MarkdownItPlantuml)
   return md.render(text)
@@ -42,8 +48,59 @@ function useTargetBlankLinks(md: MarkdownIt) {
     return self.renderToken(tokens, idx, options)
   }
   md.renderer.rules.link_open = function (tokens, idx, options, env, self) {
-    tokens[idx].attrSet('target', '_blank')
+    const token = tokens[idx]
+    if (isFileLink(token.attrGet('href') ?? '')) {
+      // the browser blocks file: links in extension pages, so onMessageClick opens them
+      token.attrSet('data-file-link', '1')
+    } else {
+      token.attrSet('target', '_blank')
+    }
     return defaultRender(tokens, idx, options, env, self)
+  }
+}
+
+// An image with a file: source would be loaded as soon as the message renders (on Windows, a network path even
+// triggers a request to that server), so only its alt text is shown: file: URLs open only when the user clicks a link.
+function skipFileImages(md: MarkdownIt) {
+  const defaultRender = md.renderer.rules.image!
+  md.renderer.rules.image = function (tokens, idx, options, env, self) {
+    const token = tokens[idx]
+    if (isFileLink(token.attrGet('src') ?? '')) {
+      return md.utils.escapeHtml(self.renderInlineAsText(token.children ?? [], options, env))
+    }
+    return defaultRender(tokens, idx, options, env, self)
+  }
+}
+
+async function onMessageClick(event: MouseEvent) {
+  const link = event.target instanceof Element ? event.target.closest('a[data-file-link]') : null
+  if (!link) {
+    return
+  }
+  event.preventDefault()
+  const url = link.getAttribute('href') ?? ''
+  const result = await openFileLink(url)
+  if (!result.ok) {
+    showFileOpenProblem(result, url)
+  }
+}
+
+function showFileOpenProblem(result: Exclude<FileOpenResult, { ok: true }>, url: string) {
+  const options = { icon: AlertCircleFilledIcon, timeout: 15000 }
+  if (result.reason === 'no-access') {
+    toast.error({
+      component: ToastAction,
+      props: { message: t('fileAccessRequired'), actionLabel: t('openSettings') },
+      listeners: { action: () => openExtensionSettings().catch(e => console.warn('Problem opening extension settings', e)) }
+    }, options)
+  } else {
+    console.warn('Problem opening file link', url, result.detail)
+    const path = fileUrlToPath(url)
+    toast.error({
+      component: ToastAction,
+      props: { message: t('fileOpenError') + '\n\n`' + path + '`', actionLabel: t('copyPath') },
+      listeners: { action: () => navigator.clipboard.writeText(path).catch(e => console.warn('Problem copying file path', e)) }
+    }, options)
   }
 }
 
@@ -138,7 +195,7 @@ onBeforeUnmount(() => {
           </audio>
         </template>
         <template v-if="text">
-          <div v-html="renderedMsg" ref="messageElement"
+          <div v-html="renderedMsg" ref="messageElement" @click="onMessageClick"
             class="flex flex-col text-sm font-light leading-tight gap-2 rendered-msg" />
         </template>
       </div>
@@ -212,10 +269,18 @@ div a {
 <i18n>
 {
   "en": {
-    "you": "You"
+    "you": "You",
+    "fileAccessRequired": "To open network documents, enable **Allow access to file URLs** in the extension settings.",
+    "openSettings": "Open settings",
+    "fileOpenError": "The file could not be opened. Copy the path and paste it in your file explorer.",
+    "copyPath": "Copy path"
   },
   "es": {
-    "you": "Tú"
+    "you": "Tú",
+    "fileAccessRequired": "Para abrir documentos de la red, activa **Permitir acceso a URLs de archivo** en la configuración de la extensión.",
+    "openSettings": "Abrir configuración",
+    "fileOpenError": "No se pudo abrir el archivo. Copia la ruta y pégala en el explorador de archivos.",
+    "copyPath": "Copiar ruta"
   }
 }
 </i18n>
