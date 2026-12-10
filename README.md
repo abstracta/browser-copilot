@@ -39,6 +39,7 @@ Browsers only let extensions open `file:` URLs when the user allows it. To enabl
 
 1. Open the extension details: go to `chrome://extensions` and click **Details** on Browser Copilot, or click **Open settings** in the notice the chat shows when a file link can't be opened.
 2. Turn on **Allow access to file URLs**.
+3. Reload the pages where the chat was open: the browser restarts the extension when this setting changes.
 
 Keep in mind:
 

@@ -69,6 +69,7 @@ describe('openFileLink', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
+    browserMock.runtime.id = 'extension-id'
     browserMock.runtime.getURL.mockReturnValue('chrome-extension://extension-id/')
   })
 
@@ -96,6 +97,20 @@ describe('openFileLink', () => {
       reason: 'error',
       detail: 'Cannot navigate to a file URL without local file access',
     })
+  })
+
+  it('asks to reload the page when the extension was restarted after the chat was opened', async () => {
+    browserMock.runtime.id = undefined as unknown as string
+    browserMock.runtime.getURL.mockImplementation(() => { throw new Error('Extension context invalidated.') })
+
+    expect(await openFileLink(url)).toEqual({ ok: false, reason: 'reload-required' })
+    expect(browserMock.tabs.create).not.toHaveBeenCalled()
+  })
+
+  it('reports an error instead of failing when the extension APIs throw', async () => {
+    browserMock.runtime.getURL.mockImplementation(() => { throw new Error('Extension context invalidated.') })
+
+    expect(await openFileLink(url)).toEqual({ ok: false, reason: 'error', detail: 'Extension context invalidated.' })
   })
 
   it('reports an error in Firefox, which does not open file URLs from extensions', async () => {

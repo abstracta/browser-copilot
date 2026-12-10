@@ -10,6 +10,7 @@ import { ExclamationCircleIcon, CircleFilledIcon, AlertCircleFilledIcon } from '
 import NewPromptButton from './NewPromptButton.vue'
 import CopyButton from './CopyButton.vue'
 import ToastAction from './ToastAction.vue'
+import ToastMessage from './ToastMessage.vue'
 import { isFileLink, validateLink, openFileLink, openExtensionSettings, fileUrlToPath, type FileOpenResult } from '../scripts/file-links'
 import * as echarts from 'echarts'
 import moment from 'moment'
@@ -93,6 +94,8 @@ function showFileOpenProblem(result: Exclude<FileOpenResult, { ok: true }>, url:
       props: { message: t('fileAccessRequired'), actionLabel: t('openSettings') },
       listeners: { action: () => openExtensionSettings().catch(e => console.warn('Problem opening extension settings', e)) }
     }, options)
+  } else if (result.reason === 'reload-required') {
+    toast.error({ component: ToastMessage, props: { message: t('reloadRequired') } }, options)
   } else {
     console.warn('Problem opening file link', url, result.detail)
     const path = fileUrlToPath(url)
@@ -273,14 +276,16 @@ div a {
     "fileAccessRequired": "To open network documents, enable **Allow access to file URLs** in the extension settings.",
     "openSettings": "Open settings",
     "fileOpenError": "The file could not be opened. Copy the path and paste it in your file explorer.",
-    "copyPath": "Copy path"
+    "copyPath": "Copy path",
+    "reloadRequired": "The extension was restarted. Reload the page to open this file."
   },
   "es": {
     "you": "Tú",
     "fileAccessRequired": "Para abrir documentos de la red, activa **Permitir acceso a URLs de archivo** en la configuración de la extensión.",
     "openSettings": "Abrir configuración",
     "fileOpenError": "No se pudo abrir el archivo. Copia la ruta y pégala en el explorador de archivos.",
-    "copyPath": "Copiar ruta"
+    "copyPath": "Copiar ruta",
+    "reloadRequired": "La extensión se reinició. Recarga la página para abrir este archivo."
   }
 }
 </i18n>

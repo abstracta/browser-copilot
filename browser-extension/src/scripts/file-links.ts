@@ -8,6 +8,7 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/
 export type FileOpenResult =
   | { ok: true }
   | { ok: false, reason: 'no-access' }
+  | { ok: false, reason: 'reload-required' }
   | { ok: false, reason: 'error', detail: string }
 
 export function isFileLink(url: string): boolean {
@@ -28,10 +29,15 @@ export function validateLink(url: string): boolean {
 // Links to file: URLs are blocked by the browser when clicked from an extension page, but tabs.create can open them
 // when the user enabled "Allow access to file URLs" for the extension.
 export async function openFileLink(url: string): Promise<FileOpenResult> {
-  if (isFirefox()) {
-    return { ok: false, reason: 'error', detail: 'This browser does not allow extensions to open file URLs' }
-  }
   try {
+    // Changing "Allow access to file URLs" reloads the extension, and the chats that were already open can't use its
+    // APIs anymore until the page is reloaded.
+    if (!browser.runtime.id) {
+      return { ok: false, reason: 'reload-required' }
+    }
+    if (isFirefox()) {
+      return { ok: false, reason: 'error', detail: 'This browser does not allow extensions to open file URLs' }
+    }
     if (!(await browser.extension.isAllowedFileSchemeAccess())) {
       return { ok: false, reason: 'no-access' }
     }
