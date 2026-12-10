@@ -28,7 +28,7 @@ export function validateLink(url: string): boolean {
 
 // Links to file: URLs are blocked by the browser when clicked from an extension page, but tabs.create can open them
 // when the user enabled "Allow access to file URLs" for the extension.
-export async function openFileLink(url: string): Promise<FileOpenResult> {
+export async function openFileLink(url: string, active = true): Promise<FileOpenResult> {
   try {
     // Changing "Allow access to file URLs" reloads the extension, and the chats that were already open can't use its
     // APIs anymore until the page is reloaded.
@@ -41,7 +41,7 @@ export async function openFileLink(url: string): Promise<FileOpenResult> {
     if (!(await browser.extension.isAllowedFileSchemeAccess())) {
       return { ok: false, reason: 'no-access' }
     }
-    await browser.tabs.create({ url, active: true })
+    await browser.tabs.create({ url, active })
     return { ok: true }
   } catch (e) {
     return { ok: false, reason: 'error', detail: e instanceof Error ? e.message : String(e) }

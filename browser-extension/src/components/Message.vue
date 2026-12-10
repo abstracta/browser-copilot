@@ -73,14 +73,17 @@ function skipFileImages(md: MarkdownIt) {
   }
 }
 
+// handles both click and auxclick, since the middle button only fires auxclick
 async function onMessageClick(event: MouseEvent) {
   const link = event.target instanceof Element ? event.target.closest('a[data-file-link]') : null
-  if (!link) {
+  if (!link || event.button > 1) {
     return
   }
   event.preventDefault()
   const url = link.getAttribute('href') ?? ''
-  const result = await openFileLink(url)
+  // like the browser does with links, the middle button or Ctrl/Cmd open the tab in the background
+  const background = event.button === 1 || event.ctrlKey || event.metaKey
+  const result = await openFileLink(url, !background)
   if (!result.ok) {
     showFileOpenProblem(result, url)
   }
@@ -101,7 +104,7 @@ function showFileOpenProblem(result: Exclude<FileOpenResult, { ok: true }>, url:
     const path = fileUrlToPath(url)
     toast.error({
       component: ToastAction,
-      props: { message: t('fileOpenError') + '\n\n`' + path + '`', actionLabel: t('copyPath') },
+      props: { message: t('fileOpenError'), actionLabel: t('copyPath'), detail: path },
       listeners: { action: () => navigator.clipboard.writeText(path).catch(e => console.warn('Problem copying file path', e)) }
     }, options)
   }
@@ -198,7 +201,7 @@ onBeforeUnmount(() => {
           </audio>
         </template>
         <template v-if="text">
-          <div v-html="renderedMsg" ref="messageElement" @click="onMessageClick"
+          <div v-html="renderedMsg" ref="messageElement" @click="onMessageClick" @auxclick="onMessageClick"
             class="flex flex-col text-sm font-light leading-tight gap-2 rendered-msg" />
         </template>
       </div>
@@ -281,7 +284,7 @@ div a {
   },
   "es": {
     "you": "Tú",
-    "fileAccessRequired": "Para abrir documentos de la red, activa **Permitir acceso a URLs de archivo** en la configuración de la extensión.",
+    "fileAccessRequired": "Para abrir documentos de la red, activa **Permitir el acceso a las URL del archivo** en la configuración de la extensión.",
     "openSettings": "Abrir configuración",
     "fileOpenError": "No se pudo abrir el archivo. Copia la ruta y pégala en el explorador de archivos.",
     "copyPath": "Copiar ruta",

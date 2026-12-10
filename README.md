@@ -45,6 +45,7 @@ Keep in mind:
 
 * Spaces and other special characters in the path must be percent-encoded (`%20`), or the URL must be wrapped in angle brackets: `[PDF](<file:///G:/my docs/a.pdf>)`. Windows paths with backslashes (`G:\docs\a.pdf`) are not valid URLs and are not shown as links.
 * Documents the browser can't display, such as `.xlsx` files, are downloaded instead of shown.
+* If the network share can't be reached, the new tab shows the browser's own error page.
 * Firefox doesn't let extensions open `file:` URLs: the chat shows the file path so it can be copied and pasted in the file explorer.
 
 ## Development

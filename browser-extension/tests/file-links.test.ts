@@ -81,6 +81,14 @@ describe('openFileLink', () => {
     expect(browserMock.tabs.create).toHaveBeenCalledWith({ url, active: true })
   })
 
+  it('opens the file in a background tab when asked', async () => {
+    browserMock.extension.isAllowedFileSchemeAccess.mockResolvedValue(true)
+    browserMock.tabs.create.mockResolvedValue({})
+
+    expect(await openFileLink(url, false)).toEqual({ ok: true })
+    expect(browserMock.tabs.create).toHaveBeenCalledWith({ url, active: false })
+  })
+
   it('does not try to open the file without access to file URLs', async () => {
     browserMock.extension.isAllowedFileSchemeAccess.mockResolvedValue(false)
 
