@@ -99,6 +99,9 @@ function showFileOpenProblem(result: Exclude<FileOpenResult, { ok: true }>, url:
     }, options)
   } else if (result.reason === 'reload-required') {
     toast.error({ component: ToastMessage, props: { message: t('reloadRequired') } }, options)
+  } else if (result.reason === 'external-host') {
+    // no copy path action: opening the path in the file explorer would also send the user's credentials to that server
+    toast.error({ component: ToastMessage, props: { message: t('fileHostBlocked') } }, options)
   } else {
     console.warn('Problem opening file link', url, result.detail)
     const path = fileUrlToPath(url)
@@ -280,7 +283,8 @@ div a {
     "openSettings": "Open settings",
     "fileOpenError": "The file could not be opened. Copy the path and paste it in your file explorer.",
     "copyPath": "Copy path",
-    "reloadRequired": "The extension was restarted. Reload the page to open this file."
+    "reloadRequired": "The extension was restarted. Reload the page to open this file.",
+    "fileHostBlocked": "This file was not opened because it is on a server that may be outside your network."
   },
   "es": {
     "you": "Tú",
@@ -288,7 +292,8 @@ div a {
     "openSettings": "Abrir configuración",
     "fileOpenError": "No se pudo abrir el archivo. Copia la ruta y pégala en el explorador de archivos.",
     "copyPath": "Copiar ruta",
-    "reloadRequired": "La extensión se reinició. Recarga la página para abrir este archivo."
+    "reloadRequired": "La extensión se reinició. Recarga la página para abrir este archivo.",
+    "fileHostBlocked": "No se abrió el archivo porque está en un servidor que puede estar fuera de tu red."
   }
 }
 </i18n>

@@ -8,33 +8,90 @@ const browserMock = vi.hoisted(() => ({
 }))
 vi.mock('webextension-polyfill', () => ({ default: browserMock }))
 
-import { isFileLink, validateLink, openFileLink, openExtensionSettings, fileUrlToPath } from '../src/scripts/file-links'
+import MarkdownIt from 'markdown-it'
+import { isFileLink, isLocalNetworkFileLink, validateLink, openFileLink, openExtensionSettings, fileUrlToPath } from '../src/scripts/file-links'
 
 describe('validateLink', () => {
   it.each([
     'file://srv/a%20b.pdf',
     'file:///G:/x/y.xlsx',
     'FILE:///G:/x/y.xlsx',
-    'https://x',
-    'http://x',
-    'mailto:a@b',
-    'data:image/png;base64,AAAA',
-    '#section',
-    'relative/page.html',
   ])('accepts %s', (url) => {
     expect(validateLink(url)).toBe(true)
   })
 
+  it('rejects file links to servers that may be outside the local network', () => {
+    expect(validateLink('file://files.example.com/a.pdf')).toBe(false)
+  })
+
+  // links that markdown-it shows by default must keep working, and the ones it blocks must stay blocked
   it.each([
+    'https://x',
+    'http://x',
+    'mailto:a@b',
+    'tel:+59899000000',
+    'ftp://x',
+    'chrome://extensions',
+    'vscode://file/a.ts',
+    'ms-word:ofe|u|https://x/a.docx',
+    'data:image/png;base64,AAAA',
+    '#section',
+    'relative/page.html',
     'javascript:alert(1)',
     ' JavaScript:alert(1)',
     'vbscript:msgbox(1)',
     'data:text/html,<script>alert(1)</script>',
     'data:image/svg+xml;base64,AAAA',
-    'ftp://x',
-    'chrome://extensions',
+  ])('validates %s like markdown-it does by default', (url) => {
+    expect(validateLink(url)).toBe(new MarkdownIt().validateLink(url))
+  })
+
+  it.each([
+    'javascript:alert(1)',
+    'vbscript:msgbox(1)',
+    'data:text/html,<script>alert(1)</script>',
   ])('rejects %s', (url) => {
     expect(validateLink(url)).toBe(false)
+  })
+})
+
+describe('isLocalNetworkFileLink', () => {
+  it.each([
+    'file:///G:/a/x.pdf',
+    'file:///Users/a/doc%20prueba.pdf',
+    'file://localhost/G:/a/x.pdf',
+    'file://srv/share/x.pdf',
+    'FILE://SRV/share/x.pdf',
+    'file:////srv/share/x.pdf',
+    'file://10.0.0.5/share/x.pdf',
+    'file://172.16.0.5/share/x.pdf',
+    'file://192.168.1.5/share/x.pdf',
+    'file://127.0.0.1/share/x.pdf',
+  ])('accepts %s', (url) => {
+    expect(isLocalNetworkFileLink(url)).toBe(true)
+  })
+
+  it.each([
+    'file://files.example.com/share/x.pdf',
+    'file://evil%2Ecom/share/x.pdf',
+    'file://srv./share/x.pdf',
+    'file:////files.example.com/share/x.pdf',
+    'file://///files.example.com/share/x.pdf',
+    'file://localhost//files.example.com/share/x.pdf',
+    'file:///..//files.example.com/share/x.pdf',
+    'file:///\\\\files.example.com\\share\\x.pdf',
+    'file:%5C%5Cfiles.example.com%5Cshare%5Cx.pdf',
+    'file:///%2F%2Ffiles.example.com/share/x.pdf',
+    'file://8.8.8.8/share/x.pdf',
+    'file://172.32.0.5/share/x.pdf',
+    'file://134744072/share/x.pdf',
+    'file://0x08080808/share/x.pdf',
+    'file:////134744072/share/x.pdf',
+    'file://[2001:db8::1]/share/x.pdf',
+    'file://srv:445/share/x.pdf',
+    'file://user@srv/share/x.pdf',
+  ])('rejects %s', (url) => {
+    expect(isLocalNetworkFileLink(url)).toBe(false)
   })
 })
 
@@ -87,6 +144,11 @@ describe('openFileLink', () => {
 
     expect(await openFileLink(url, false)).toEqual({ ok: true })
     expect(browserMock.tabs.create).toHaveBeenCalledWith({ url, active: false })
+  })
+
+  it('does not open files on servers that may be outside the local network', async () => {
+    expect(await openFileLink('file://files.example.com/share/x.pdf')).toEqual({ ok: false, reason: 'external-host' })
+    expect(browserMock.tabs.create).not.toHaveBeenCalled()
   })
 
   it('does not try to open the file without access to file URLs', async () => {

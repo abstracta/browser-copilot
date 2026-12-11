@@ -1,12 +1,15 @@
 import browser from 'webextension-polyfill'
+import MarkdownIt from 'markdown-it'
 
-const ALLOWED_SCHEMES = ['http:', 'https:', 'mailto:', 'file:']
-// same inline images markdown-it accepts by default
-const ALLOWED_DATA_IMAGE = /^data:image\/(gif|png|jpeg|webp);/
-const SCHEME = /^[a-z][a-z0-9+.-]*:/
+const defaultValidateLink = new MarkdownIt().validateLink
+const PRIVATE_IPV4 = /^(10|127)\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./
+const IPV4 = /^\d+\.\d+\.\d+\.\d+$/
+// hosts the browser may not have turned into dotted IPv4 addresses, but Windows reads as one (file://134744072/)
+const NUMERIC_HOST = /^(0x[0-9a-f]*|\d+)$/i
 
 export type FileOpenResult =
   | { ok: true }
+  | { ok: false, reason: 'external-host' }
   | { ok: false, reason: 'no-access' }
   | { ok: false, reason: 'reload-required' }
   | { ok: false, reason: 'error', detail: string }
@@ -15,20 +18,56 @@ export function isFileLink(url: string): boolean {
   return url.trim().toLowerCase().startsWith('file:')
 }
 
-// Replaces markdown-it's default validateLink (which blocks file:) with an explicit allow list of schemes.
-// URLs without a scheme (relative paths and anchors) can't run code, so they are kept as markdown-it does.
+// Keeps markdown-it's default validateLink, which blocks javascript:, vbscript:, file: and data: (except images),
+// and only lets through file: links that stay in the local network.
 export function validateLink(url: string): boolean {
-  const normalized = url.trim().toLowerCase()
-  const scheme = normalized.match(SCHEME)
-  if (!scheme) {
+  return isFileLink(url) ? isLocalNetworkFileLink(url) : defaultValidateLink(url)
+}
+
+// Opening a file: link to a network share (file://server/doc.pdf) makes Windows connect to that server and send it the
+// user's credentials. So only links that can't reach a server outside the local network are allowed: local files and
+// mapped drives, servers with a single-label name (file://server/...) and private IPv4 addresses.
+export function isLocalNetworkFileLink(url: string): boolean {
+  // escaped slashes and backslashes could still become a network path (\\server\...) when the file is opened
+  if (/%2f|%5c|\\/i.test(url)) {
+    return false
+  }
+  try {
+    const parsed = new URL(url.trim())
+    // browsers don't parse extra slashes the same way, so the server is looked for both in the parsed URL and in the
+    // text of the link
+    const hosts = [parsed.hostname, shareHost(parsed.pathname), shareHost(url.trim().replace(/^file:/i, ''))]
+    return hosts.every(isLocalNetworkHost)
+  } catch (e) {
+    return false
+  }
+}
+
+// Chrome on Windows opens a path that starts with two or more slashes and no drive letter as a network path:
+// file:////server/x and file://localhost//server/x open \\server\x
+function shareHost(path: string): string {
+  const name = path.match(/^\/\/+([^/?#]*)/)?.[1] ?? ''
+  return /^[a-z][:|]$/i.test(name) ? '' : new URL('file://' + name).hostname
+}
+
+function isLocalNetworkHost(host: string): boolean {
+  if (!host || host === 'localhost') {
     return true
   }
-  return ALLOWED_SCHEMES.includes(scheme[0]) || ALLOWED_DATA_IMAGE.test(normalized)
+  if (IPV4.test(host)) {
+    return PRIVATE_IPV4.test(host)
+  }
+  // single-label names are resolved in the local network, while names with dots, numbers and IPv6 addresses can point
+  // anywhere
+  return !host.includes('.') && !host.startsWith('[') && !NUMERIC_HOST.test(host)
 }
 
 // Links to file: URLs are blocked by the browser when clicked from an extension page, but tabs.create can open them
 // when the user enabled "Allow access to file URLs" for the extension.
 export async function openFileLink(url: string, active = true): Promise<FileOpenResult> {
+  if (!isLocalNetworkFileLink(url)) {
+    return { ok: false, reason: 'external-host' }
+  }
   try {
     // Changing "Allow access to file URLs" reloads the extension, and the chats that were already open can't use its
     // APIs anymore until the page is reloaded.
