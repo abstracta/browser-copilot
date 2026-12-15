@@ -3,7 +3,7 @@
     "nodejs@latest",
     "poetry@latest",
     "python3@latest",
-    "nodePackages.pnpm@latest"
+    "pnpm@10.33.2"
   ],
   "env": {
     "DEVBOX_PYPROJECT_DIR": "$PWD/agent-extended"
