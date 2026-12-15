@@ -6,6 +6,7 @@ const PRIVATE_IPV4 = /^(10|127)\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./
 const IPV4 = /^\d+\.\d+\.\d+\.\d+$/
 // hosts the browser may not have turned into dotted IPv4 addresses, but Windows reads as one (file://134744072/)
 const NUMERIC_HOST = /^(0x[0-9a-f]*|\d+)$/i
+const SINGLE_LABEL_NAME = /^[\w-]+$/
 
 export type FileOpenResult =
   | { ok: true }
@@ -34,24 +35,28 @@ export function isLocalNetworkFileLink(url: string): boolean {
   }
   try {
     const parsed = new URL(url.trim())
-    // browsers don't parse extra slashes the same way, so the server is looked for both in the parsed URL and in the
-    // text of the link
-    const hosts = [parsed.hostname, shareHost(parsed.pathname), shareHost(url.trim().replace(/^file:/i, ''))]
-    return hosts.every(isLocalNetworkHost)
+    // browsers don't read the slashes after file: the same way, so the server is looked for both in the parsed URL and
+    // in the text of the link
+    const parsedServer = isLocalhost(parsed.hostname) ? serverName(parsed.pathname) : parsed.hostname
+    return [parsedServer, serverName(url.trim().replace(/^file:/i, ''))].every(isLocalNetworkHost)
   } catch (e) {
     return false
   }
 }
 
-// Chrome on Windows opens a path that starts with two or more slashes and no drive letter as a network path:
-// file:////server/x and file://localhost//server/x open \\server\x
-function shareHost(path: string): string {
-  const name = path.match(/^\/\/+([^/?#]*)/)?.[1] ?? ''
+// Chrome on Windows takes the first name of a file: URL as a server unless it is a drive letter, no matter how many
+// slashes come before it: file:server/x, file:/server/x and file:////server/x open \\server\x
+function serverName(path: string): string {
+  const name = path.match(/^\/*([^/?#]*)/)![1]
   return /^[a-z][:|]$/i.test(name) ? '' : new URL('file://' + name).hostname
 }
 
+function isLocalhost(host: string): boolean {
+  return !host || host === 'localhost'
+}
+
 function isLocalNetworkHost(host: string): boolean {
-  if (!host || host === 'localhost') {
+  if (isLocalhost(host)) {
     return true
   }
   if (IPV4.test(host)) {
@@ -59,7 +64,7 @@ function isLocalNetworkHost(host: string): boolean {
   }
   // single-label names are resolved in the local network, while names with dots, numbers and IPv6 addresses can point
   // anywhere
-  return !host.includes('.') && !host.startsWith('[') && !NUMERIC_HOST.test(host)
+  return SINGLE_LABEL_NAME.test(host) && !NUMERIC_HOST.test(host)
 }
 
 // Links to file: URLs are blocked by the browser when clicked from an extension page, but tabs.create can open them
