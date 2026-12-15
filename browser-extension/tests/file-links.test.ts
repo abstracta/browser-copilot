@@ -67,6 +67,14 @@ describe('isLocalNetworkFileLink', () => {
     'file://172.16.0.5/share/x.pdf',
     'file://192.168.1.5/share/x.pdf',
     'file://127.0.0.1/share/x.pdf',
+    'file:/G:/a/x.pdf',
+    'file:G:/a/x.pdf',
+    'file:/srv/share/x.pdf',
+    'file://srv-01_a/share/x.pdf',
+    'file:/Users/a/x.pdf',
+    'file://srv/share.v2/first.last/x.pdf',
+    'file://srv/Shared%20Docs/x.pdf',
+    'file://10.0.0.5/share.v2/x.pdf',
   ])('accepts %s', (url) => {
     expect(isLocalNetworkFileLink(url)).toBe(true)
   })
@@ -82,6 +90,16 @@ describe('isLocalNetworkFileLink', () => {
     'file:///\\\\files.example.com\\share\\x.pdf',
     'file:%5C%5Cfiles.example.com%5Cshare%5Cx.pdf',
     'file:///%2F%2Ffiles.example.com/share/x.pdf',
+    // Chrome on Windows also opens these as network paths
+    'file:/files.example.com/share/x.pdf',
+    'file:files.example.com/share/x.pdf',
+    'FILE:/files.example.com/share/x.pdf',
+    'file:/files%2Eexample%2Ecom/share/x.pdf',
+    'file:/8.8.8.8/share/x.pdf',
+    'file:134744072/share/x.pdf',
+    'file:/%20134744072/share/x.pdf',
+    'file:/%3F%3F/UNC/files.example.com/share/x.pdf',
+    'file:///a/..//files.example.com/share/x.pdf',
     'file://8.8.8.8/share/x.pdf',
     'file://172.32.0.5/share/x.pdf',
     'file://134744072/share/x.pdf',
