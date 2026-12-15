@@ -22,6 +22,9 @@
   "host_permissions": [
     "*://*/"
   ],
+  "{{chrome}}.optional_host_permissions": [
+    "file:///*"
+  ],
   "background": {
     "{{chrome}}.service_worker": "src/background.ts",
     "{{firefox}}.scripts": [
