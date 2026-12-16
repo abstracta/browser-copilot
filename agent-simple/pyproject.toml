@@ -10,7 +10,7 @@ python = ">=3.10,<3.13"
 # 0.123.2 to 0.163.1 are vulnerable (GHSA-f56c-v883-vx8r) and the fix requires Python 3.11
 fastapi = ">=0.121.3,<0.123.2"
 uvicorn = "~=0.23"
-langchain = "~=0.3.30"
+langchain = ">=0.3.30,<1.4.0"
 langchain-community = "~=0.3.31"
 openai = "~=1.7"
 python-dotenv = "~=1.0"
