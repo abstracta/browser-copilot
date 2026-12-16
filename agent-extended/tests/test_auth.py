@@ -187,7 +187,9 @@ def test_token_from_other_issuer_is_rejected(get_user, key, issuer):
     _assert_rejected(get_user(key.sign(_claims(iss=issuer))))
 
 
-@pytest.mark.parametrize("auth", [{"MANIFEST_OPENID_URL": "http://public.test/realms/test"}], indirect=True)
+@pytest.mark.parametrize("auth", [
+    {"MANIFEST_OPENID_URL": "http://public.test/realms/test"},
+    {"MANIFEST_OPENID_URL": "http://public.test/realms/test/"}], indirect=True)
 @pytest.mark.parametrize("issuer, status", [
     ("http://public.test/realms/test", 200), (OPENID_URL, 200), ("http://public.test/realms/other", 401)])
 def test_issuer_can_be_the_url_used_by_the_extension(get_user, key, issuer, status):
