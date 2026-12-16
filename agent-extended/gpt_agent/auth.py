@@ -4,11 +4,11 @@ import re
 import traceback
 from typing import Optional, Annotated, Any
 
+import jwt
 import requests
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OpenIdConnect
 from fastapi.security.utils import get_authorization_scheme_param
-from jose import JOSEError, JWTError, jwt
 from starlette.requests import Request
 
 # Keycloak and Microsoft Entra ID sign tokens with RS256 by default. If your identity provider uses
@@ -86,28 +86,42 @@ else:
 
 def _decode_token(token: str) -> dict:
     openid_keys = openid_config.get_updated_keys(datetime.timedelta(days=1))
-    options = {"verify_aud": False}
     try:
-        return jwt.decode(token, openid_keys, algorithms=SIGNING_ALGORITHMS, options=options)
-    except JOSEError as e:
+        return _verify_token(token, openid_keys)
+    except jwt.PyJWTError as e:
         new_keys = openid_config.get_updated_keys(datetime.timedelta(minutes=5))
         if new_keys == openid_keys:
             raise e
-        return jwt.decode(token, new_keys, algorithms=SIGNING_ALGORITHMS, options=options)
+        return _verify_token(token, new_keys)
+
+
+def _verify_token(token: str, openid_keys: Any) -> dict:
+    key_id = jwt.get_unverified_header(token).get("kid")
+    try:
+        key = jwt.PyJWKSet.from_dict(openid_keys)[key_id]
+    except KeyError:
+        raise jwt.InvalidTokenError("Unknown signing key")
+    # aud is checked in _validate_claims. iat is not checked because tokens that were just issued would be
+    # rejected when the clock of the identity provider is slightly ahead
+    options = {"verify_aud": False, "verify_iat": False}
+    return jwt.decode(token, key, algorithms=SIGNING_ALGORITHMS, options=options)
 
 
 def _validate_claims(claims: dict):
+    # Only ID tokens have this claim, and they are not meant to give access to an API
+    if "at_hash" in claims:
+        raise jwt.InvalidTokenError("ID tokens are not accepted")
     if claims.get("iss") not in openid_config.issuers:
-        raise JWTError("Invalid issuer")
+        raise jwt.InvalidTokenError("Invalid issuer")
     # Check the client that requested the token (appid in Microsoft Entra ID v1.0 tokens) since, by
     # default, aud does not identify the copilot: Keycloak does not include the client in it, and
     # Microsoft Entra ID uses the ID of the API
     if (claims.get("azp") or claims.get("appid")) != openid_client_id:
-        raise JWTError("Invalid client")
+        raise jwt.InvalidTokenError("Invalid client")
     if openid_audience:
         audience = claims.get("aud")
         if openid_audience not in (audience if isinstance(audience, list) else [audience]):
-            raise JWTError("Invalid audience")
+            raise jwt.InvalidTokenError("Invalid audience")
 
 
 async def get_current_user(token: Annotated[Optional[str], Depends(auth_scheme)]) -> str:
@@ -124,6 +138,6 @@ async def get_current_user(token: Annotated[Optional[str], Depends(auth_scheme)]
         if username is None:
             raise _build_auth_exception()
         return username
-    except JOSEError as e:
+    except jwt.PyJWTError as e:
         traceback.print_exception(e)
         raise _build_auth_exception()
