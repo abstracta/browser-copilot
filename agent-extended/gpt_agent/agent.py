@@ -4,7 +4,7 @@ import enum
 import logging
 import os
 from typing import List, AsyncIterator, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from langchain.agents import Tool, OpenAIFunctionsAgent, AgentExecutor
 from langchain.callbacks import AsyncIteratorCallbackHandler
@@ -129,10 +129,13 @@ class Agent:
         # when using tools tokens are not passed to the callback handler, so we need to get the response directly from
         # agent run call
         if ret != resp:
-            if ret.startswith("{\"steps\":"):
-                try:
-                    yield AgentFlow.model_validate_json(ret)
-                except Exception as e:
-                    logging.exception("Error parsing agent response", e)
-                    yield ret
-            yield ret
+            yield self._parse_response(ret)
+
+    @staticmethod
+    def _parse_response(response: str) -> AgentFlow | str:
+        if response.startswith("{\"steps\":"):
+            try:
+                return AgentFlow.model_validate_json(response)
+            except ValidationError:
+                logging.exception("Error parsing agent response")
+        return response
