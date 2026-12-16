@@ -8,7 +8,8 @@ packages = [{ include = "gpt_agent"}]
 
 [tool.poetry.dependencies]
 python = ">=3.10,<3.13"
-fastapi = "~=0.103"
+# 0.123.2 to 0.163.1 are vulnerable (GHSA-f56c-v883-vx8r) and the fix requires Python 3.11
+fastapi = ">=0.121.3,<0.123.2"
 uvicorn = "~=0.23"
 aiofiles = "~=23.2"
 langchain = "~=0.3.30"
