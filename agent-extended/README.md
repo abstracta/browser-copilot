@@ -123,10 +123,11 @@ Including in `manifest.json` an `auth` section with the following properties wil
 
 Provided [sample.env](./sample.env) includes configurations for using Keycloak or Microsoft Entra ID.
 
-The agent only accepts tokens signed with RS256, which is the default in both of them. If your provider uses another algorithm, change `SIGNING_ALGORITHMS` in [auth.py](./gpt_agent/auth.py).
+The agent only accepts tokens signed with RS256, which is the default in both of them. If your provider uses another algorithm, change `SIGNING_ALGORITHMS` in [auth.py](./gpt_agent/auth.py). The public keys of the provider must include `alg` if it is not RS256 or an ES* algorithm.
 
 Tokens also have to be:
 
+* signed with one of the public keys of the provider, and identify it with the `kid` header.
 * issued by the provider configured in `OPENID_URL`. If the extension and the agent need different URLs to access it, as in [docker-compose.yml](../docker-compose.yml), set `MANIFEST_OPENID_URL` to the one used by the extension.
 * requested by the client configured in `OPENID_CLIENT_ID`, which is required when `OPENID_URL` is set.
 * intended for `OPENID_AUDIENCE`, when it is set. It is optional, but we recommend it if your provider includes the agent in the `aud` claim of access tokens, like Microsoft Entra ID.
