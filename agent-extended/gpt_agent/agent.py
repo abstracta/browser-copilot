@@ -8,10 +8,11 @@ from pydantic import BaseModel
 
 from langchain.agents import Tool, OpenAIFunctionsAgent, AgentExecutor
 from langchain.callbacks import AsyncIteratorCallbackHandler
-from langchain.memory import ConversationBufferMemory, FileChatMessageHistory
+from langchain.memory import ConversationBufferMemory
 from langchain.prompts import MessagesPlaceholder
 from langchain.schema import SystemMessage
 from langchain.tools import tool
+from langchain_community.chat_message_histories import FileChatMessageHistory
 from langchain_community.chat_models import AzureChatOpenAI, ChatOpenAI
 from openai import OpenAI, AzureOpenAI
 
