@@ -17,7 +17,10 @@ from jose import jwk, jwt
 OPENID_URL = "http://idp.test/realms/test"
 CONFIG_URL = OPENID_URL + "/.well-known/openid-configuration"
 JWKS_URL = OPENID_URL + "/certs"
+CLIENT_ID = "browser-copilot"
 EMAIL = "user@example.com"
+ENTRA_V1_ISSUER = "https://sts.windows.net/{}/"
+ENTRA_V2_ISSUER = "https://login.microsoftonline.com/{}/v2.0"
 
 
 class SigningKey:
@@ -45,6 +48,7 @@ class FakeIdentityProvider:
 
     def __init__(self, *keys: dict):
         self.keys = list(keys)
+        self.issuer = OPENID_URL
         self.failing_url = None
         self.requested_urls = []
 
@@ -56,7 +60,7 @@ class FakeIdentityProvider:
             body = {"error": "unavailable"}
         else:
             ret.status_code = 200
-            body = {CONFIG_URL: {"jwks_uri": JWKS_URL}, JWKS_URL: {"keys": self.keys}}[url]
+            body = {CONFIG_URL: {"issuer": self.issuer, "jwks_uri": JWKS_URL}, JWKS_URL: {"keys": self.keys}}[url]
         ret._content = json.dumps(body).encode()
         return ret
 
@@ -79,9 +83,13 @@ def idp_fixture(key: SigningKey, monkeypatch: pytest.MonkeyPatch) -> FakeIdentit
 
 
 @pytest.fixture(name="auth")
-def auth_fixture(idp: FakeIdentityProvider, monkeypatch: pytest.MonkeyPatch) -> Any:
+def auth_fixture(idp: FakeIdentityProvider, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Any:
     # The module reads the configuration when it is imported
-    monkeypatch.setenv("OPENID_URL", OPENID_URL)
+    env = {"OPENID_URL": OPENID_URL, "OPENID_CLIENT_ID": CLIENT_ID, **getattr(request, "param", {})}
+    for name in ("MANIFEST_OPENID_URL", "OPENID_AUDIENCE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
     return importlib.reload(importlib.import_module("gpt_agent.auth"))
 
 
@@ -99,7 +107,9 @@ def get_user_fixture(auth: Any) -> Callable[[Optional[str]], requests.Response]:
 
 
 def _claims(**kwargs: Any) -> dict:
-    return {"email": EMAIL, "exp": int(time.time()) + 300, **kwargs}
+    """Claims of a valid token, with the given changes. A claim is removed when its value is None."""
+    ret = {"iss": OPENID_URL, "azp": CLIENT_ID, "aud": "account", "email": EMAIL, "exp": int(time.time()) + 300, **kwargs}
+    return {k: v for k, v in ret.items() if v is not None}
 
 
 def _b64(data: bytes) -> str:
@@ -127,9 +137,7 @@ def test_rs256_token_is_accepted(get_user, key):
 
 
 def test_unique_name_is_used_when_there_is_no_email(get_user, key):
-    claims = _claims(unique_name="azure@example.com")
-    del claims["email"]
-    response = get_user(key.sign(claims))
+    response = get_user(key.sign(_claims(email=None, unique_name="azure@example.com")))
     assert (response.status_code, response.json()) == (200, "azure@example.com")
 
 
@@ -172,6 +180,54 @@ def test_token_without_algorithm_is_rejected(get_user):
 @pytest.mark.parametrize("algorithm", ["RS384", "RS512"])
 def test_other_algorithms_are_rejected_even_with_a_known_key(get_user, key, algorithm):
     _assert_rejected(get_user(key.sign(_claims(), algorithm)))
+
+
+@pytest.mark.parametrize("issuer", [None, "", "http://idp.test/realms/other", OPENID_URL + "/"])
+def test_token_from_other_issuer_is_rejected(get_user, key, issuer):
+    _assert_rejected(get_user(key.sign(_claims(iss=issuer))))
+
+
+@pytest.mark.parametrize("auth", [{"MANIFEST_OPENID_URL": "http://public.test/realms/test"}], indirect=True)
+@pytest.mark.parametrize("issuer, status", [
+    ("http://public.test/realms/test", 200), (OPENID_URL, 200), ("http://public.test/realms/other", 401)])
+def test_issuer_can_be_the_url_used_by_the_extension(get_user, key, issuer, status):
+    assert get_user(key.sign(_claims(iss=issuer))).status_code == status
+
+
+@pytest.mark.parametrize("issuer, client_claim, status", [
+    (ENTRA_V2_ISSUER.format("tenant"), "azp", 200),
+    (ENTRA_V1_ISSUER.format("tenant"), "appid", 200),
+    (ENTRA_V2_ISSUER.format("other"), "azp", 401),
+    (ENTRA_V1_ISSUER.format("other"), "appid", 401)])
+def test_entra_id_tokens_have_to_be_from_the_configured_tenant(get_user, key, idp, issuer, client_claim, status):
+    idp.issuer = ENTRA_V2_ISSUER.format("tenant")
+    claims = _claims(**{"iss": issuer, "azp": None, client_claim: CLIENT_ID})
+    assert get_user(key.sign(claims)).status_code == status
+
+
+@pytest.mark.parametrize("issuer", [ENTRA_V1_ISSUER, ENTRA_V2_ISSUER])
+def test_entra_id_without_a_specific_tenant_is_not_supported(get_user, key, idp, issuer):
+    idp.issuer = ENTRA_V2_ISSUER.format("{tenantid}")
+    _assert_rejected(get_user(key.sign(_claims(iss=issuer.format("tenant")))))
+
+
+@pytest.mark.parametrize("claims", [
+    {"azp": None}, {"azp": ""}, {"azp": "other"}, {"azp": None, "appid": "other"}, {"azp": "other", "appid": CLIENT_ID},
+    {"azp": None, "aud": CLIENT_ID}])
+def test_token_for_other_client_is_rejected(get_user, key, claims):
+    _assert_rejected(get_user(key.sign(_claims(**claims))))
+
+
+@pytest.mark.parametrize("auth", [{"OPENID_AUDIENCE": "api"}], indirect=True)
+@pytest.mark.parametrize("audience, status", [("api", 200), (["account", "api"], 200), ("other", 401), ([], 401), (None, 401)])
+def test_audience_is_validated_when_configured(get_user, key, audience, status):
+    assert get_user(key.sign(_claims(aud=audience))).status_code == status
+
+
+def test_client_is_required_to_enable_authentication(auth, monkeypatch):
+    monkeypatch.delenv("OPENID_CLIENT_ID")
+    with pytest.raises(KeyError, match="OPENID_CLIENT_ID"):
+        importlib.reload(auth)
 
 
 def test_keys_are_cached_between_requests(get_user, key, idp):

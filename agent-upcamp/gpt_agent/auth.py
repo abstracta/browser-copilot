@@ -1,5 +1,6 @@
 import datetime
 import os
+import re
 import traceback
 from typing import Optional, Annotated, Any
 
@@ -7,7 +8,7 @@ import requests
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OpenIdConnect
 from fastapi.security.utils import get_authorization_scheme_param
-from jose import JOSEError, jwt
+from jose import JOSEError, JWTError, jwt
 from starlette.requests import Request
 
 # Keycloak and Microsoft Entra ID sign tokens with RS256 by default. If your identity provider uses
@@ -34,6 +35,7 @@ class OpenIdConfig:
 
     def __init__(self, url: str):
         self.url = url
+        self.issuers = []
         self._last_update = None
         self._keys = None
 
@@ -45,17 +47,36 @@ class OpenIdConfig:
     def _update_keys(self):
         config_resp = requests.get(self.url)
         config_resp.raise_for_status()
-        ret_resp = requests.get(config_resp.json()['jwks_uri'])
+        config = config_resp.json()
+        ret_resp = requests.get(config['jwks_uri'])
         ret_resp.raise_for_status()
+        self.issuers = self._find_issuers(config['issuer'])
         self._keys = ret_resp.json()
         # Only set after a successful update, so a failed one is retried in the next request
         self._last_update = datetime.datetime.utcnow()
+
+    @staticmethod
+    def _find_issuers(issuer: str) -> list[str]:
+        ret = [issuer]
+        # The issuer may depend on the URL used to get the token, and the extension uses this one when
+        # it can not access the provider through the same URL as the agent (e.g.: docker-compose.yml)
+        manifest_openid_url = os.getenv("MANIFEST_OPENID_URL")
+        if manifest_openid_url:
+            ret.append(manifest_openid_url)
+        # Microsoft Entra ID may issue v1.0 access tokens, which have a different issuer, even when
+        # they are requested to the v2.0 endpoint
+        entra_tenant = re.fullmatch(r"https://login\.microsoftonline\.com/([^/]+)/v2\.0", issuer)
+        if entra_tenant:
+            ret.append(f"https://sts.windows.net/{entra_tenant.group(1)}/")
+        return ret
 
 
 openid_url = os.getenv("OPENID_URL")
 if openid_url is not None:
     config_url = openid_url + "/.well-known/openid-configuration"
     openid_config = OpenIdConfig(config_url)
+    openid_client_id = os.environ["OPENID_CLIENT_ID"]
+    openid_audience = os.getenv("OPENID_AUDIENCE")
     auth_scheme = BearerOpenIdConnect(openIdConnectUrl=config_url)
 else:
     openid_config = None
@@ -74,11 +95,26 @@ def _decode_token(token: str) -> dict:
         return jwt.decode(token, new_keys, algorithms=SIGNING_ALGORITHMS, options=options)
 
 
+def _validate_claims(claims: dict):
+    if claims.get("iss") not in openid_config.issuers:
+        raise JWTError("Invalid issuer")
+    # Check the client that requested the token (appid in Microsoft Entra ID v1.0 tokens) since, by
+    # default, aud does not identify the copilot: Keycloak does not include the client in it, and
+    # Microsoft Entra ID uses the ID of the API
+    if (claims.get("azp") or claims.get("appid")) != openid_client_id:
+        raise JWTError("Invalid client")
+    if openid_audience:
+        audience = claims.get("aud")
+        if openid_audience not in (audience if isinstance(audience, list) else [audience]):
+            raise JWTError("Invalid audience")
+
+
 async def get_current_user(token: Annotated[Optional[str], Depends(auth_scheme)]) -> str:
     if openid_url is None:
         return ""
     try:
         payload = _decode_token(token)
+        _validate_claims(payload)
         username = payload.get("email")
         # In Azure Authentication we haven't been able to get email attribute, but it is contained
         # in this attribute
