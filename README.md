@@ -27,7 +27,7 @@ Here are a few examples of what these copilots can do:
 
 At any point, you can close the copilot to later resume the conversation by the extension icon or right-clicking on the page and selecting `Toggle Browser Copilot`.
 
-If you don't know any copilot URLs, this project includes a simple copilot implementation in [agent folder](./agent). You can start it by copying [agent/sample.env](./agent/sample.env) to `agent/.env`, changing the environment variables on it, and running `docker-compose up` (docker is required for this). Once started, you can configure your extension to use it by adding a copilot with the URL `http://localhost:8000`.
+If you don't know any copilot URLs, this project includes a simple copilot implementation in [agent-extended folder](./agent-extended). You can start it by copying [agent-extended/sample.env](./agent-extended/sample.env) to `agent-extended/.env`, changing the environment variables on it, and running `docker-compose up` (docker is required for this). Once started, you can configure your extension to use it by adding a copilot with the URL `http://localhost:8000`.
 
 When you activate the copilot (click on the copilots list), it will request some credentials. Use `test` user and `test` password to login.
 
@@ -76,9 +76,9 @@ To run the agent in dev mode, enabling automatic hot-reloading whenever any chan
 devbox run agent
 ```
 
-> If you want to debug the agent, you can start the agent with your preferred IDE, pointing to the relevant virtual environment created by devbox, and using IDE's debugger capabilities to run the [main script](./agent/gpt_agent/__main__.py).
+> If you want to debug the agent, you can start the agent with your preferred IDE, pointing to the relevant virtual environment created by devbox, and using IDE's debugger capabilities to run the [main script](./agent-extended/gpt_agent/__main__.py).
 
-For more details about the agent, please refer to [its readme](./agent/README.md).
+For more details about the agent, please refer to [its readme](./agent-extended/README.md).
 
 ### Browser Extension Development
 
