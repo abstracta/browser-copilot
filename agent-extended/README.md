@@ -123,6 +123,8 @@ Including in `manifest.json` an `auth` section with the following properties wil
 
 Provided [sample.env](./sample.env) includes configurations for using Keycloak or Microsoft Entra ID.
 
+The agent only accepts tokens signed with RS256, which is the default in both of them. If your provider uses another algorithm, change `SIGNING_ALGORITHMS` in [auth.py](./gpt_agent/auth.py).
+
 ### Transcripts
 
 If you want your agent users to be able to ask questions by recording audios you can just add `"capabilities": ["transcript"]` to your `manifest.json` and implement a `sessions/${SESSION_ID}/transcripts` endpoint that recieves a request like the following:

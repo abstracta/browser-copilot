@@ -35,6 +35,8 @@ Including in `manifest.json` an `auth` section with the following properties wil
 
 Provided [sample.env](./sample.env) includes configurations for using Keycloak or Microsoft Entra ID.
 
+The agent only accepts tokens signed with RS256, which is the default in both of them. If your provider uses another algorithm, change `SIGNING_ALGORITHMS` in [auth.py](./gpt_agent/auth.py).
+
 #### Microsoft Entra ID
 
 1. Register the Chrome extension in Azure as described [here](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app).

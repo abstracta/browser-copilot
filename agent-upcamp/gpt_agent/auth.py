@@ -7,8 +7,13 @@ import requests
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OpenIdConnect
 from fastapi.security.utils import get_authorization_scheme_param
-from jose import JWTError, jwt
+from jose import JOSEError, jwt
 from starlette.requests import Request
+
+# Keycloak and Microsoft Entra ID sign tokens with RS256 by default. If your identity provider uses
+# another algorithm, change it here, but only include asymmetric ones (never HS*): tokens are
+# verified with the public keys of the provider.
+SIGNING_ALGORITHMS = ["RS256"]
 
 
 def _build_auth_exception() -> HTTPException:
@@ -38,10 +43,13 @@ class OpenIdConfig:
         return self._keys
 
     def _update_keys(self):
-        self.keys_last_update = datetime.datetime.utcnow()
         config_resp = requests.get(self.url)
+        config_resp.raise_for_status()
         ret_resp = requests.get(config_resp.json()['jwks_uri'])
+        ret_resp.raise_for_status()
         self._keys = ret_resp.json()
+        # Only set after a successful update, so a failed one is retried in the next request
+        self._last_update = datetime.datetime.utcnow()
 
 
 openid_url = os.getenv("OPENID_URL")
@@ -58,12 +66,12 @@ def _decode_token(token: str) -> dict:
     openid_keys = openid_config.get_updated_keys(datetime.timedelta(days=1))
     options = {"verify_aud": False}
     try:
-        return jwt.decode(token, openid_keys, options=options)
-    except JWTError as e:
+        return jwt.decode(token, openid_keys, algorithms=SIGNING_ALGORITHMS, options=options)
+    except JOSEError as e:
         new_keys = openid_config.get_updated_keys(datetime.timedelta(minutes=5))
         if new_keys == openid_keys:
             raise e
-        return jwt.decode(token, new_keys, options=options)
+        return jwt.decode(token, new_keys, algorithms=SIGNING_ALGORITHMS, options=options)
 
 
 async def get_current_user(token: Annotated[Optional[str], Depends(auth_scheme)]) -> str:
@@ -79,6 +87,6 @@ async def get_current_user(token: Annotated[Optional[str], Depends(auth_scheme)]
         if username is None:
             raise _build_auth_exception()
         return username
-    except JWTError as e:
+    except JOSEError as e:
         traceback.print_exception(e)
         raise _build_auth_exception()
