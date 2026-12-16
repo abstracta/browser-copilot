@@ -37,6 +37,12 @@ Provided [sample.env](./sample.env) includes configurations for using Keycloak o
 
 The agent only accepts tokens signed with RS256, which is the default in both of them. If your provider uses another algorithm, change `SIGNING_ALGORITHMS` in [auth.py](./gpt_agent/auth.py).
 
+Tokens also have to be:
+
+* issued by the provider configured in `OPENID_URL`. If the extension and the agent need different URLs to access it, as in [docker-compose.yml](../docker-compose.yml), set `MANIFEST_OPENID_URL` to the one used by the extension.
+* requested by the client configured in `OPENID_CLIENT_ID`, which is required when `OPENID_URL` is set.
+* intended for `OPENID_AUDIENCE`, when it is set. It is optional, but we recommend it if your provider includes the agent in the `aud` claim of access tokens, like Microsoft Entra ID.
+
 #### Microsoft Entra ID
 
 1. Register the Chrome extension in Azure as described [here](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app).
@@ -47,6 +53,8 @@ The agent only accepts tokens signed with RS256, which is the default in both of
    Remember to expose the API and add a scope (E.g.: `Chat`).
    Also, remember to add the API to the extension (`browser-copilot`) app registration.
 3. Use the extension (`browser-copilot`) client ID and proper API scope (Eg: `api://2e990215-c550-468b-950e-3008832f3fbb/Ask openid profile`) in your `.env` file.
+   Use your tenant ID in `OPENID_URL`: `common` and `organizations` are not supported.
+   Set `OPENID_AUDIENCE` to the value of the `aud` claim of your access tokens: the client ID of the API in v2.0 tokens, or usually its application ID URI (E.g.: `api://2e990215-c550-468b-950e-3008832f3fbb`) in v1.0 tokens, which are the default for new APIs.
 
 #### Google OAuth
 
