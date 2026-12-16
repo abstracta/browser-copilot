@@ -6,7 +6,7 @@ WORKDIR /usr/src/app
 
 COPY pyproject.toml poetry.lock ./
 
-RUN poetry install
+RUN poetry install --no-root
 
 COPY gpt_agent ./gpt_agent
 COPY entrypoint.sh entrypoint.sh
