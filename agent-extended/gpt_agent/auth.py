@@ -62,7 +62,8 @@ class OpenIdConfig:
         # it can not access the provider through the same URL as the agent (e.g.: docker-compose.yml)
         manifest_openid_url = os.getenv("MANIFEST_OPENID_URL")
         if manifest_openid_url:
-            ret.append(manifest_openid_url)
+            # The extension accepts the URL with or without a final slash, but the issuer has to match exactly
+            ret += [manifest_openid_url, manifest_openid_url.rstrip("/")]
         # Microsoft Entra ID may issue v1.0 access tokens, which have a different issuer, even when
         # they are requested to the v2.0 endpoint
         entra_tenant = re.fullmatch(r"https://login\.microsoftonline\.com/([^/]+)/v2\.0", issuer)
