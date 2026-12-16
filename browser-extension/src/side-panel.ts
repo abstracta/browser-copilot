@@ -25,27 +25,21 @@ function resize(size: number) {
     if (size > window.innerWidth) {
         size = window.innerWidth
     }
-    iframeStyle.innerHTML = `#${iframe.id} {
-        width: ${size}px !important;
-        min-width: ${size}px !important;
-    }`
+    // The width is set inline and as important so it wins over pages that define their own important iframe widths.
+    // It needs setProperty because an assignment like style.width = "0px !important" is ignored by the browser.
+    // Avoid moving it to a style element: some pages sync their head while navigating without a page load, which
+    // removes the element and leaves the iframe visible with the default iframe width.
+    iframe.style.setProperty("width", `${size}px`, "important")
+    iframe.style.setProperty("min-width", `${size}px`, "important")
 }
 
 let iframe = document.createElement('iframe')
 iframe.id="browser-copilot"
 setSidebarIframeStyle(iframe)
+resize(0)
 iframe.allow = "clipboard-write; microphone"
 iframe.src = browser.runtime.getURL("src/index.html")
 document.body.appendChild(iframe)
-
-// On pages that define an style for iframes with min-width set to a value and important
-// setting the inline style width gets overwritten by the page style, 
-// and setting the inline style width as important makes the resulting page to don't even include the style
-// As a workaround we set the iframe an id and create a style that points to that id with important widths
-// and then updated this style whenever a resize is needed
-let iframeStyle = document.createElement('style')
-document.head.appendChild(iframeStyle)
-resize(0)
 
 browser.runtime.onMessage.addListener(async (m: any) => {
     let msg = BrowserMessage.fromJsonObject(m)
