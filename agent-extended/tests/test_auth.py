@@ -9,10 +9,11 @@ from typing import Any, Callable, Optional
 
 import pytest
 import requests
-import rsa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from jose import jwk, jwt
 
 OPENID_URL = "http://idp.test/realms/test"
 CONFIG_URL = OPENID_URL + "/.well-known/openid-configuration"
@@ -26,22 +27,32 @@ ENTRA_V2_ISSUER = "https://login.microsoftonline.com/{}/v2.0"
 class SigningKey:
     """Synthetic RSA key, generated for each test run."""
 
+    _HASHES = {"RS256": hashes.SHA256(), "RS384": hashes.SHA384(), "RS512": hashes.SHA512()}
+
     def __init__(self, kid: str):
         self.kid = kid
-        public_key, private_key = rsa.newkeys(2048)
-        self.private_pem = private_key.save_pkcs1().decode()
-        self._public_key = jwk.construct(public_key.save_pkcs1().decode(), "RS256")
-        self.public_pem = self._public_key.to_pem()
-        self.public_der = base64.b64decode(b"".join(self.public_pem.splitlines()[1:-1]))
+        self._private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.public_pem = self._public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+        self.public_pem_crlf = self.public_pem.replace(b"\n", b"\r\n")
+        self.public_pkcs1_pem = self._public_bytes(Encoding.PEM, PublicFormat.PKCS1)
+        self.public_der = self._public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+        self.public_jwk = json.dumps(self.to_jwk()).encode()
 
-    def to_jwk(self) -> dict:
-        ret = {k: v.decode() if isinstance(v, bytes) else v for k, v in self._public_key.to_dict().items()}
-        # Microsoft Entra ID does not include alg in its keys
-        del ret["alg"]
-        return {**ret, "kid": self.kid, "use": "sig"}
+    def _public_bytes(self, encoding: Encoding, public_format: PublicFormat) -> bytes:
+        return self._private_key.public_key().public_bytes(encoding, public_format)
 
-    def sign(self, claims: dict, algorithm: str = "RS256") -> str:
-        return jwt.encode(claims, self.private_pem, algorithm=algorithm, headers={"kid": self.kid})
+    def to_jwk(self, **kwargs: Any) -> dict:
+        # It does not include alg by default because Microsoft Entra ID does not include it in its keys
+        numbers = self._private_key.public_key().public_numbers()
+        n, e = (_b64(number.to_bytes((number.bit_length() + 7) // 8, "big")) for number in (numbers.n, numbers.e))
+        return {"kty": "RSA", "n": n, "e": e, "kid": self.kid, "use": "sig", **kwargs}
+
+    def sign(self, claims: dict, algorithm: str = "RS256", **header: Any) -> str:
+        # Built by hand to not depend on the library that verifies the tokens
+        header = {"alg": algorithm, "typ": "JWT", "kid": self.kid, **header}
+        unsigned = _unsigned_token({k: v for k, v in header.items() if v is not None}, claims)
+        signature = self._private_key.sign(unsigned.encode(), padding.PKCS1v15(), self._HASHES[algorithm])
+        return f"{unsigned}.{_b64(signature)}"
 
 
 class FakeIdentityProvider:
@@ -121,7 +132,7 @@ def _unsigned_token(header: dict, claims: dict) -> str:
 
 
 def _hs256_token(secret: bytes) -> str:
-    # Built by hand because jose refuses to sign with some of these secrets
+    # Built by hand because JWT libraries refuse to sign with some of these secrets
     unsigned = _unsigned_token({"alg": "HS256", "typ": "JWT", "kid": "key"}, _claims())
     return f"{unsigned}.{_b64(hmac.new(secret, unsigned.encode(), hashlib.sha256).digest())}"
 
@@ -153,6 +164,14 @@ def test_expired_token_is_rejected(get_user, key):
     _assert_rejected(get_user(key.sign(_claims(exp=int(time.time()) - 300))))
 
 
+def test_token_issued_by_a_provider_with_a_clock_ahead_is_accepted(get_user, key):
+    assert get_user(key.sign(_claims(iat=int(time.time()) + 30))).status_code == 200
+
+
+def test_id_token_is_rejected(get_user, key):
+    _assert_rejected(get_user(key.sign(_claims(at_hash="c3ludGhldGljLWhhc2g"))))
+
+
 def test_tampered_claims_are_rejected(get_user, key):
     header, _, signature = key.sign(_claims()).split(".")
     claims = _b64(json.dumps(_claims(email="admin@example.com")).encode())
@@ -163,7 +182,25 @@ def test_token_signed_with_unknown_key_is_rejected(get_user, other_key):
     _assert_rejected(get_user(other_key.sign(_claims())))
 
 
-@pytest.mark.parametrize("secret", ["public_pem", "public_der"])
+@pytest.mark.parametrize("kid", [None, "", "other-key", 1, ["key"], {"key": "key"}])
+def test_token_without_the_id_of_a_provider_key_is_rejected(get_user, key, kid):
+    _assert_rejected(get_user(key.sign(_claims(), kid=kid)))
+
+
+def test_key_with_algorithm_is_accepted(get_user, key, idp):
+    idp.keys = [key.to_jwk(alg="RS256")]
+    assert get_user(key.sign(_claims())).status_code == 200
+
+
+@pytest.mark.parametrize("unusable_key", [
+    {"kty": "RSA", "use": "enc", "alg": "RSA-OAEP"}, {"kty": "EC", "crv": "P-256", "x": "AA", "y": "AA"},
+    {"kty": "unknown"}])
+def test_keys_that_can_not_verify_tokens_are_ignored(get_user, key, other_key, idp, unusable_key):
+    idp.keys = [other_key.to_jwk(**unusable_key), key.to_jwk()]
+    assert get_user(key.sign(_claims())).status_code == 200
+
+
+@pytest.mark.parametrize("secret", ["public_pem", "public_pem_crlf", "public_pkcs1_pem", "public_der", "public_jwk"])
 def test_hs256_token_signed_with_public_key_is_rejected(get_user, key, secret):
     _assert_rejected(get_user(_hs256_token(getattr(key, secret))))
 
@@ -180,6 +217,18 @@ def test_token_without_algorithm_is_rejected(get_user):
 @pytest.mark.parametrize("algorithm", ["RS384", "RS512"])
 def test_other_algorithms_are_rejected_even_with_a_known_key(get_user, key, algorithm):
     _assert_rejected(get_user(key.sign(_claims(), algorithm)))
+
+
+@pytest.mark.parametrize("algorithm", ["RS384", "RS512"])
+def test_other_algorithms_are_rejected_even_when_the_key_is_for_them(get_user, key, idp, algorithm):
+    idp.keys = [key.to_jwk(alg=algorithm)]
+    _assert_rejected(get_user(key.sign(_claims(), algorithm)))
+
+
+def test_hs256_token_signed_with_a_symmetric_key_of_the_provider_is_rejected(get_user, idp):
+    secret = b"synthetic-secret-of-32-bytes-or-more"
+    idp.keys = [{"kty": "oct", "k": _b64(secret), "kid": "key"}]
+    _assert_rejected(get_user(_hs256_token(secret)))
 
 
 @pytest.mark.parametrize("issuer", [None, "", "http://idp.test/realms/other", OPENID_URL + "/"])
@@ -268,8 +317,9 @@ def test_failed_key_update_is_not_cached(get_user, key, idp, url):
     assert get_user(key.sign(_claims())).status_code == 200
 
 
-def test_recovers_after_refresh_period_from_keys_that_can_not_verify_tokens(get_user, auth, key, idp):
-    idp.keys = [{"kty": "oct", "k": _b64(b"synthetic-secret")}]
+@pytest.mark.parametrize("keys", [[], [{"kty": "unknown"}], [{"kty": "oct", "k": _b64(b"synthetic-secret")}]])
+def test_recovers_after_refresh_period_from_keys_that_can_not_verify_tokens(get_user, auth, key, idp, keys):
+    idp.keys = keys
     _assert_rejected(get_user(key.sign(_claims())))
     idp.keys = [key.to_jwk()]
     auth.openid_config._last_update -= datetime.timedelta(minutes=6)
